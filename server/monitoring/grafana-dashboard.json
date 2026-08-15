@@ -1,0 +1,277 @@
+{
+  "annotations": {
+    "list": [
+      {
+        "builtIn": 1,
+        "datasource": "-- Grafana --",
+        "enable": true,
+        "hide": true,
+        "iconColor": "rgba(0, 211, 255, 1)",
+        "name": "Annotations & Alerts",
+        "type": "dashboard"
+      }
+    ]
+  },
+  "editable": true,
+  "gnetId": null,
+  "graphTooltip": 0,
+  "id": null,
+  "iteration": 1700000000000,
+  "links": [],
+  "panels": [
+    {
+      "gridPos": { "h": 3, "w": 24, "x": 0, "y": 0 },
+      "id": 1,
+      "options": {
+        "content": "# FHE DEX Server Dashboard\nReal-time monitoring of the FHE-encrypted decentralized exchange",
+        "mode": "markdown"
+      },
+      "type": "text",
+      "title": ""
+    },
+    {
+      "gridPos": { "h": 4, "w": 4, "x": 0, "y": 3 },
+      "id": 2,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"] },
+        "textMode": "auto"
+      },
+      "targets": [
+        { "expr": "up{job=\"fhe-dex-server\"}", "legendFormat": "" }
+      ],
+      "title": "Server Status",
+      "type": "stat",
+      "fieldConfig": {
+        "defaults": {
+          "mappings": [
+            { "options": { "0": { "text": "DOWN", "color": "red" }, "1": { "text": "UP", "color": "green" } }, "type": "value" }
+          ]
+        }
+      }
+    },
+    {
+      "gridPos": { "h": 4, "w": 4, "x": 4, "y": 3 },
+      "id": 3,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"] }
+      },
+      "targets": [
+        { "expr": "fhe_dex_pending_orders", "legendFormat": "" }
+      ],
+      "title": "Pending Orders",
+      "type": "stat"
+    },
+    {
+      "gridPos": { "h": 4, "w": 4, "x": 8, "y": 3 },
+      "id": 4,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"] }
+      },
+      "targets": [
+        { "expr": "fhe_dex_pending_settlements", "legendFormat": "" }
+      ],
+      "title": "Pending Settlements",
+      "type": "stat"
+    },
+    {
+      "gridPos": { "h": 4, "w": 4, "x": 12, "y": 3 },
+      "id": 5,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"] }
+      },
+      "targets": [
+        { "expr": "fhe_dex_ws_connections", "legendFormat": "" }
+      ],
+      "title": "WebSocket Connections",
+      "type": "stat"
+    },
+    {
+      "gridPos": { "h": 4, "w": 4, "x": 16, "y": 3 },
+      "id": 6,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "none",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"] },
+        "unit": "s"
+      },
+      "targets": [
+        { "expr": "process_uptime_seconds{job=\"fhe-dex-server\"}", "legendFormat": "" }
+      ],
+      "title": "Uptime",
+      "type": "stat"
+    },
+    {
+      "gridPos": { "h": 4, "w": 4, "x": 20, "y": 3 },
+      "id": 7,
+      "options": {
+        "colorMode": "value",
+        "graphMode": "area",
+        "justifyMode": "auto",
+        "orientation": "auto",
+        "reduceOptions": { "calcs": ["lastNotNull"] },
+        "unit": "decbytes"
+      },
+      "targets": [
+        { "expr": "process_resident_memory_bytes{job=\"fhe-dex-server\"}", "legendFormat": "" }
+      ],
+      "title": "Memory Usage",
+      "type": "stat"
+    },
+    {
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 7 },
+      "id": 10,
+      "options": { "legend": { "calcs": ["last", "mean"], "displayMode": "table", "placement": "bottom" } },
+      "targets": [
+        { "expr": "rate(fhe_dex_orders_submitted_total[5m])", "legendFormat": "Submitted" },
+        { "expr": "rate(fhe_dex_orders_matched_total[5m])", "legendFormat": "Matched" },
+        { "expr": "rate(fhe_dex_orders_cancelled_total[5m])", "legendFormat": "Cancelled" }
+      ],
+      "title": "Order Rate (per second)",
+      "type": "timeseries"
+    },
+    {
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 7 },
+      "id": 11,
+      "options": { "legend": { "calcs": ["last", "mean"], "displayMode": "table", "placement": "bottom" } },
+      "targets": [
+        { "expr": "rate(fhe_dex_settlements_created_total[5m])", "legendFormat": "Created" },
+        { "expr": "rate(fhe_dex_settlements_completed_total[5m])", "legendFormat": "Completed" },
+        { "expr": "rate(fhe_dex_settlements_refunded_total[5m])", "legendFormat": "Refunded" }
+      ],
+      "title": "Settlement Rate (per second)",
+      "type": "timeseries"
+    },
+    {
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 15 },
+      "id": 20,
+      "options": { "legend": { "calcs": ["p50", "p95", "p99"], "displayMode": "table", "placement": "bottom" } },
+      "targets": [
+        { "expr": "histogram_quantile(0.5, sum(rate(fhe_dex_http_request_duration_seconds_bucket[5m])) by (le))", "legendFormat": "p50" },
+        { "expr": "histogram_quantile(0.95, sum(rate(fhe_dex_http_request_duration_seconds_bucket[5m])) by (le))", "legendFormat": "p95" },
+        { "expr": "histogram_quantile(0.99, sum(rate(fhe_dex_http_request_duration_seconds_bucket[5m])) by (le))", "legendFormat": "p99" }
+      ],
+      "title": "HTTP Request Latency",
+      "type": "timeseries",
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 15 },
+      "id": 21,
+      "options": { "legend": { "calcs": ["last", "mean"], "displayMode": "table", "placement": "bottom" } },
+      "targets": [
+        { "expr": "sum(rate(fhe_dex_http_requests_total[5m])) by (status)", "legendFormat": "{{status}}" }
+      ],
+      "title": "HTTP Requests by Status",
+      "type": "timeseries"
+    },
+    {
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 23 },
+      "id": 30,
+      "options": { "legend": { "calcs": ["p50", "p95", "max"], "displayMode": "table", "placement": "bottom" } },
+      "targets": [
+        { "expr": "histogram_quantile(0.5, sum(rate(fhe_dex_fhe_match_duration_seconds_bucket[5m])) by (le))", "legendFormat": "Match p50" },
+        { "expr": "histogram_quantile(0.95, sum(rate(fhe_dex_fhe_match_duration_seconds_bucket[5m])) by (le))", "legendFormat": "Match p95" },
+        { "expr": "histogram_quantile(0.5, sum(rate(fhe_dex_fhe_decryption_duration_seconds_bucket[5m])) by (le))", "legendFormat": "Decrypt p50" },
+        { "expr": "histogram_quantile(0.95, sum(rate(fhe_dex_fhe_decryption_duration_seconds_bucket[5m])) by (le))", "legendFormat": "Decrypt p95" }
+      ],
+      "title": "FHE Operation Latency",
+      "type": "timeseries",
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    },
+    {
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 23 },
+      "id": 31,
+      "options": { "legend": { "calcs": ["last", "mean", "max"], "displayMode": "table", "placement": "bottom" } },
+      "targets": [
+        { "expr": "histogram_quantile(0.5, sum(rate(fhe_dex_fhe_batch_size_bucket[5m])) by (le))", "legendFormat": "p50" },
+        { "expr": "histogram_quantile(0.95, sum(rate(fhe_dex_fhe_batch_size_bucket[5m])) by (le))", "legendFormat": "p95" }
+      ],
+      "title": "FHE Batch Size",
+      "type": "timeseries"
+    },
+    {
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 31 },
+      "id": 40,
+      "options": { "legend": { "calcs": ["last"], "displayMode": "table", "placement": "bottom" } },
+      "targets": [
+        { "expr": "sum(rate(fhe_dex_ws_messages_total{direction=\"in\"}[5m]))", "legendFormat": "Incoming" },
+        { "expr": "sum(rate(fhe_dex_ws_messages_total{direction=\"out\"}[5m]))", "legendFormat": "Outgoing" }
+      ],
+      "title": "WebSocket Messages (per second)",
+      "type": "timeseries"
+    },
+    {
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 31 },
+      "id": 41,
+      "options": { "legend": { "calcs": ["last"], "displayMode": "table", "placement": "bottom" } },
+      "targets": [
+        { "expr": "increase(fhe_dex_mev_captured_total[1h]) / 1e9", "legendFormat": "Captured (SOL)" },
+        { "expr": "increase(fhe_dex_mev_distributed_total[1h]) / 1e9", "legendFormat": "Distributed (SOL)" }
+      ],
+      "title": "MEV (hourly)",
+      "type": "timeseries"
+    },
+    {
+      "gridPos": { "h": 8, "w": 8, "x": 0, "y": 39 },
+      "id": 50,
+      "options": { "legend": { "calcs": ["last"], "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        { "expr": "rate(process_cpu_seconds_total{job=\"fhe-dex-server\"}[5m])", "legendFormat": "CPU" }
+      ],
+      "title": "CPU Usage",
+      "type": "timeseries"
+    },
+    {
+      "gridPos": { "h": 8, "w": 8, "x": 8, "y": 39 },
+      "id": 51,
+      "options": { "legend": { "calcs": ["last"], "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        { "expr": "process_resident_memory_bytes{job=\"fhe-dex-server\"}", "legendFormat": "RSS" },
+        { "expr": "nodejs_heap_size_used_bytes{job=\"fhe-dex-server\"}", "legendFormat": "Heap Used" }
+      ],
+      "title": "Memory",
+      "type": "timeseries",
+      "fieldConfig": { "defaults": { "unit": "decbytes" } }
+    },
+    {
+      "gridPos": { "h": 8, "w": 8, "x": 16, "y": 39 },
+      "id": 52,
+      "options": { "legend": { "calcs": ["last"], "displayMode": "list", "placement": "bottom" } },
+      "targets": [
+        { "expr": "nodejs_eventloop_lag_seconds{job=\"fhe-dex-server\"}", "legendFormat": "Event Loop Lag" }
+      ],
+      "title": "Event Loop",
+      "type": "timeseries",
+      "fieldConfig": { "defaults": { "unit": "s" } }
+    }
+  ],
+  "refresh": "10s",
+  "schemaVersion": 30,
+  "style": "dark",
+  "tags": ["fhe-dex", "solana", "privacy"],
+  "templating": { "list": [] },
+  "time": { "from": "now-1h", "to": "now" },
+  "timepicker": {},
+  "timezone": "",
+  "title": "FHE DEX Server",
+  "uid": "fhe-dex-server",
+  "version": 1
+}

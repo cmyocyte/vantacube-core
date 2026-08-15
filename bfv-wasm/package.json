@@ -1,0 +1,36 @@
+{
+  "name": "@fhe-dex/bfv-wasm",
+  "version": "0.1.0",
+  "description": "WASM bindings for BFV client-side encryption compatible with HEonGPU",
+  "main": "pkg/fhe_dex_bfv_wasm.js",
+  "module": "pkg/fhe_dex_bfv_wasm.js",
+  "types": "pkg/fhe_dex_bfv_wasm.d.ts",
+  "files": [
+    "pkg/*"
+  ],
+  "scripts": {
+    "build": "./build.sh",
+    "clean": "rm -rf pkg target"
+  },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/your-org/fhe-dex"
+  },
+  "keywords": [
+    "fhe",
+    "encryption",
+    "wasm",
+    "bfv",
+    "privacy",
+    "dex",
+    "heongpu"
+  ],
+  "license": "MIT",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "import": "./pkg/fhe_dex_bfv_wasm.js",
+      "types": "./pkg/fhe_dex_bfv_wasm.d.ts"
+    }
+  }
+}

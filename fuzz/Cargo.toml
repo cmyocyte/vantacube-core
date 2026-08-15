@@ -1,0 +1,47 @@
+[package]
+name = "fhe-dex-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+arbitrary = { version = "1", features = ["derive"] }
+
+# Targets
+fhe-dex-crypto = { path = "../crypto", default-features = false }
+anchor-lang = "0.32.1"
+borsh = "1.5"
+
+# Arkworks types used in proof verification
+ark-bls12-381 = "0.4"
+ark-groth16 = "0.4"
+ark-serialize = { version = "0.4", features = ["derive"] }
+ark-ff = "0.4"
+ark-ec = "0.4"
+
+# Hashing
+sha2 = "0.10"
+
+[[bin]]
+name = "fuzz_match_proof"
+path = "fuzz_targets/match_proof.rs"
+doc = false
+
+[[bin]]
+name = "fuzz_commitment"
+path = "fuzz_targets/commitment.rs"
+doc = false
+
+[[bin]]
+name = "fuzz_settlement_amounts"
+path = "fuzz_targets/settlement_amounts.rs"
+doc = false
+
+[[bin]]
+name = "fuzz_groth16_proof"
+path = "fuzz_targets/groth16_proof.rs"
+doc = false

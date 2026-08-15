@@ -1,0 +1,19 @@
+VantaCube
+Copyright (c) 2026 Carlos Marquez (@cmyocyte). All rights reserved.
+
+This source code is made publicly viewable for the sole purposes of
+demonstration, evaluation, and verification of authorship.
+
+NO LICENSE IS GRANTED. No permission is granted to any person to use,
+copy, modify, merge, publish, distribute, sublicense, create derivative
+works from, or sell any part of this software, in whole or in part,
+without the prior express written permission of the copyright holder.
+
+Viewing this repository does not grant any rights beyond viewing.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS
+OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, AND NONINFRINGEMENT.
+
+Third-party components referenced but not vendored here (e.g. HEonGPU,
+Arti, OpenZeppelin, forge-std) remain under their respective licenses.

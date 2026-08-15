@@ -1,0 +1,169 @@
+# Docker Compose for Nexus FHE Coprocessor — 5-node threshold cluster
+#
+# Usage:
+#   docker compose up -d          Start all 5 nodes
+#   docker compose logs -f node1  Follow logs for node1
+#   docker compose down           Stop all nodes
+#
+# After startup, run the DKG ceremony:
+#   cd ../server && npx ts-node scripts/dkg-ceremony.ts
+#
+# Requirements:
+#   - For GPU (heongpu): NVIDIA Container Toolkit installed
+#   - For CPU (tfhe-backend): No special requirements
+
+services:
+  # ============================================================
+  # Coprocessor Nodes (3-of-5 threshold)
+  # ============================================================
+
+  node1:
+    build:
+      context: ..
+      dockerfile: coprocessor/Dockerfile
+    container_name: nexus-coprocessor-1
+    environment:
+      - GRPC_LISTEN_ADDR=[::]:50051
+      - NODE_ID=node-1
+      - NODE_INDEX=1
+      - THRESHOLD=3
+      - TOTAL_NODES=5
+      - RUST_LOG=info
+      - TLS_CERT_PATH=/certs/node1.pem
+      - TLS_KEY_PATH=/certs/node1-key.pem
+    ports:
+      - "50051:50051"
+    volumes:
+      - node1-keys:/app/keys
+      - ./certs:/certs:ro
+    networks:
+      - coprocessor-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "grpc_health_probe", "-addr=:50051"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  node2:
+    build:
+      context: ..
+      dockerfile: coprocessor/Dockerfile
+    container_name: nexus-coprocessor-2
+    environment:
+      - GRPC_LISTEN_ADDR=[::]:50051
+      - NODE_ID=node-2
+      - NODE_INDEX=2
+      - THRESHOLD=3
+      - TOTAL_NODES=5
+      - RUST_LOG=info
+      - TLS_CERT_PATH=/certs/node2.pem
+      - TLS_KEY_PATH=/certs/node2-key.pem
+    ports:
+      - "50052:50051"
+    volumes:
+      - node2-keys:/app/keys
+      - ./certs:/certs:ro
+    networks:
+      - coprocessor-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "grpc_health_probe", "-addr=:50051"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  node3:
+    build:
+      context: ..
+      dockerfile: coprocessor/Dockerfile
+    container_name: nexus-coprocessor-3
+    environment:
+      - GRPC_LISTEN_ADDR=[::]:50051
+      - NODE_ID=node-3
+      - NODE_INDEX=3
+      - THRESHOLD=3
+      - TOTAL_NODES=5
+      - RUST_LOG=info
+      - TLS_CERT_PATH=/certs/node3.pem
+      - TLS_KEY_PATH=/certs/node3-key.pem
+    ports:
+      - "50053:50051"
+    volumes:
+      - node3-keys:/app/keys
+      - ./certs:/certs:ro
+    networks:
+      - coprocessor-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "grpc_health_probe", "-addr=:50051"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  node4:
+    build:
+      context: ..
+      dockerfile: coprocessor/Dockerfile
+    container_name: nexus-coprocessor-4
+    environment:
+      - GRPC_LISTEN_ADDR=[::]:50051
+      - NODE_ID=node-4
+      - NODE_INDEX=4
+      - THRESHOLD=3
+      - TOTAL_NODES=5
+      - RUST_LOG=info
+      - TLS_CERT_PATH=/certs/node4.pem
+      - TLS_KEY_PATH=/certs/node4-key.pem
+    ports:
+      - "50054:50051"
+    volumes:
+      - node4-keys:/app/keys
+      - ./certs:/certs:ro
+    networks:
+      - coprocessor-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "grpc_health_probe", "-addr=:50051"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  node5:
+    build:
+      context: ..
+      dockerfile: coprocessor/Dockerfile
+    container_name: nexus-coprocessor-5
+    environment:
+      - GRPC_LISTEN_ADDR=[::]:50051
+      - NODE_ID=node-5
+      - NODE_INDEX=5
+      - THRESHOLD=3
+      - TOTAL_NODES=5
+      - RUST_LOG=info
+      - TLS_CERT_PATH=/certs/node5.pem
+      - TLS_KEY_PATH=/certs/node5-key.pem
+    ports:
+      - "50055:50051"
+    volumes:
+      - node5-keys:/app/keys
+      - ./certs:/certs:ro
+    networks:
+      - coprocessor-net
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "grpc_health_probe", "-addr=:50051"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  node1-keys:
+  node2-keys:
+  node3-keys:
+  node4-keys:
+  node5-keys:
+
+networks:
+  coprocessor-net:
+    driver: bridge

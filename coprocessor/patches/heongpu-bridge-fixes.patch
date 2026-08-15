@@ -1,0 +1,29 @@
+diff --git a/src/include/heongpu/host/bfv/context.cuh b/src/include/heongpu/host/bfv/context.cuh
+index 0a110b9..9a208eb 100644
+--- a/src/include/heongpu/host/bfv/context.cuh
++++ b/src/include/heongpu/host/bfv/context.cuh
+@@ -92,6 +92,11 @@ namespace heongpu
+ 
+         void save(std::ostream& os) const;
+ 
++
++        // Public getters for bridge integration
++        auto& get_modulus_device() const { return modulus_; }
++        auto& get_ntt_table_device() const { return ntt_table_; }
++        auto& get_n_inverse_device() const { return n_inverse_; }
+         void load(std::istream& is);
+ 
+       private:
+diff --git a/src/lib/kernel/keygeneration.cu b/src/lib/kernel/keygeneration.cu
+index 08638b3..c6f5231 100644
+--- a/src/lib/kernel/keygeneration.cu
++++ b/src/lib/kernel/keygeneration.cu
+@@ -76,7 +76,7 @@ namespace heongpu
+             Data64 result;
+             if (sk_ < 0)
+             {
+-                result = modulus[i].value - 1;
++                result = modulus[i].value - static_cast<Data64>(-sk_);
+             }
+             else
+             {

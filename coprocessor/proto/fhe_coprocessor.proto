@@ -1,0 +1,696 @@
+syntax = "proto3";
+
+package fhe_coprocessor;
+
+// FHE DEX Coprocessor Service
+service FheCoprocessor {
+    // Submit an encrypted order
+    rpc SubmitOrder(SubmitOrderRequest) returns (SubmitOrderResponse);
+
+    // Cancel an order
+    rpc CancelOrder(CancelOrderRequest) returns (CancelOrderResponse);
+
+    // Run matching algorithm on encrypted orders
+    rpc RunMatching(RunMatchingRequest) returns (RunMatchingResponse);
+
+    // Request partial decryption share from this node
+    rpc RequestDecryption(DecryptionRequest) returns (DecryptionResponse);
+
+    // Get the network FHE public key
+    rpc GetPublicKey(GetPublicKeyRequest) returns (GetPublicKeyResponse);
+
+    // Get the evaluation key for client-side operations
+    rpc GetEvaluationKey(GetEvaluationKeyRequest) returns (GetEvaluationKeyResponse);
+
+    // Generate Groth16 ZK proof for a matched order pair
+    rpc GenerateMatchProof(GenerateProofRequest) returns (GenerateProofResponse);
+
+    // Health check
+    rpc HealthCheck(HealthCheckRequest) returns (HealthCheckResponse);
+
+    // ============================================================
+    // TPS Tier 2: Streaming Order Submission
+    // ============================================================
+
+    // Bidirectional streaming for high-throughput order submission.
+    // Client streams SubmitOrderRequest messages continuously.
+    // Server responds with per-order ACKs via the response stream.
+    // Eliminates per-order gRPC connection overhead (~2ms → ~0.1ms amortized).
+    rpc SubmitOrderStream(stream SubmitOrderRequest) returns (stream SubmitOrderStreamResponse);
+
+    // ============================================================
+    // TPS: Batch Submit + Match (eliminates N round-trips → 1)
+    // ============================================================
+
+    // Submit multiple orders in a single gRPC call.
+    // Processes all orders server-side, returns per-order results.
+    // Eliminates N individual SubmitOrder round-trips (~11ms each).
+    rpc SubmitOrdersBatch(SubmitOrdersBatchRequest) returns (SubmitOrdersBatchResponse);
+
+    // Run matching for multiple trading pairs in a single gRPC call.
+    // Eliminates per-pair RunMatching round-trips.
+    rpc RunMatchingBatch(RunMatchingBatchRequest) returns (RunMatchingBatchResponse);
+
+    // ============================================================
+    // Phase 4: Batch Processing Windows
+    // ============================================================
+
+    // Submit order to batch window (queued for next clearing cycle)
+    // Returns instantly with order ID for status tracking
+    rpc SubmitBatchOrder(SubmitBatchOrderRequest) returns (SubmitBatchOrderResponse);
+
+    // Get status of a batch order
+    rpc GetBatchOrderStatus(GetBatchOrderStatusRequest) returns (GetBatchOrderStatusResponse);
+
+    // Get batch window metrics and status
+    rpc GetBatchMetrics(GetBatchMetricsRequest) returns (GetBatchMetricsResponse);
+
+    // Trigger immediate clearing (admin only, for testing)
+    rpc TriggerClearing(TriggerClearingRequest) returns (TriggerClearingResponse);
+
+    // ============================================================
+    // Phase 5: Distributed Key Generation (DKG)
+    // ============================================================
+
+    // Start DKG Round 1: Generate polynomial and commitments
+    rpc DkgRound1(DkgRound1Request) returns (DkgRound1Response);
+
+    // Process DKG Round 1 messages from other nodes
+    rpc DkgProcessRound1(DkgProcessRound1Request) returns (DkgProcessRound1Response);
+
+    // Start DKG Round 2: Send encrypted shares to recipients
+    rpc DkgRound2(DkgRound2Request) returns (DkgRound2Response);
+
+    // Process DKG Round 2 message (encrypted share)
+    rpc DkgProcessRound2(DkgProcessRound2Request) returns (DkgProcessRound2Response);
+
+    // Finalize DKG and get key share
+    rpc DkgFinalize(DkgFinalizeRequest) returns (DkgFinalizeResponse);
+
+    // Get DKG status
+    rpc DkgGetStatus(DkgGetStatusRequest) returns (DkgGetStatusResponse);
+
+    // ============================================================
+    // Frontier 2B: Threshold Peek (crossing flags)
+    // ============================================================
+
+    // Run clearing and extract crossing ciphertext for threshold ceremony.
+    // Returns the encrypted crossing flags (BFV ciphertext) that can be
+    // threshold-decrypted to reveal which price levels cross.
+    rpc GetCrossingFlags(GetCrossingFlagsRequest) returns (GetCrossingFlagsResponse);
+
+    // Compute partial BFV decryption share for the crossing ciphertext.
+    // Each threshold node computes c1 * s_i (mod Q) and returns the result.
+    rpc ComputePeekShare(ComputePeekShareRequest) returns (ComputePeekShareResponse);
+
+    // Submit threshold-decrypted crossing flags and get fill results.
+    // The server calls this after combining threshold peek shares to
+    // recover the plaintext crossing flags. The coprocessor then computes
+    // per-order fills using the peeked flags (no full decryption needed).
+    rpc SubmitPeekResult(SubmitPeekResultRequest) returns (SubmitPeekResultResponse);
+
+    // ============================================================
+    // Frontier 3: Continuous Limit Order Book (CLOB)
+    // ============================================================
+
+    // Submit an encrypted order and match immediately against the resting book.
+    // Returns fills (if crossing) and whether the remainder rests on the book.
+    rpc MatchSingleOrder(MatchSingleOrderRequest) returns (MatchSingleOrderResponse);
+
+    // Submit a batch of encrypted orders. Decrypts in parallel, matches sequentially
+    // (price-time priority), encrypts fills in parallel. Amortizes gRPC + decrypt overhead.
+    rpc MatchOrderBatch(MatchOrderBatchRequest) returns (MatchOrderBatchResponse);
+
+    // Cancel a resting order from the CLOB.
+    rpc CancelRestingOrder(CancelRestingOrderRequest) returns (CancelRestingOrderResponse);
+
+    // Get order book depth (bid/ask levels and volumes).
+    rpc GetBookDepth(GetBookDepthRequest) returns (GetBookDepthResponse);
+
+    // ============================================================
+    // Frontier 6: Encrypted Perpetual Futures
+    // ============================================================
+
+    // Open a new perpetual position (encrypted size + collateral).
+    rpc OpenPosition(OpenPositionRequest) returns (OpenPositionResponse);
+
+    // Close an existing perpetual position.
+    rpc ClosePosition(ClosePositionRequest) returns (ClosePositionResponse);
+
+    // Update the mark price for a perpetual market.
+    rpc UpdateMarkPrice(UpdateMarkPriceRequest) returns (UpdateMarkPriceResponse);
+
+    // Run SIMD-batched margin health check for all positions in a market.
+    // Returns liquidatable position IDs (boolean flags only, no position data revealed).
+    rpc CheckMarginHealth(CheckMarginHealthRequest) returns (CheckMarginHealthResponse);
+
+    // Get status of a specific perpetual position.
+    rpc GetPositionStatus(GetPositionStatusRequest) returns (GetPositionStatusResponse);
+}
+
+// Submit Order
+message SubmitOrderRequest {
+    string order_id = 1;
+    bytes encrypted_order = 2;  // Serialized FHE ciphertext
+    string input_mint = 3;
+    string output_mint = 4;
+    string owner = 5;           // wallet address
+    bytes commitment = 6;       // 32-byte commitment hash
+    uint32 order_type = 7;      // 0=Limit, 1=Market, 2=IOC, 3=PostOnly, 4=GTC
+    bytes user_public_key = 8;  // User's BFV public key for encrypting fill results (~205KB, optional)
+    bytes commitment_nonce = 9; // 32-byte nonce used in MiMC commitment (for Groth16 proof generation)
+}
+
+message SubmitOrderResponse {
+    bool success = 1;
+    string message = 2;
+}
+
+// Streaming order submission response (TPS Tier 2)
+message SubmitOrderStreamResponse {
+    string order_id = 1;         // Echoed from request for correlation
+    bool success = 2;
+    string message = 3;
+}
+
+// Batch Submit Orders (TPS optimization: 1 round-trip for N orders)
+message SubmitOrdersBatchRequest {
+    repeated SubmitOrderRequest orders = 1;
+}
+
+message SubmitOrdersBatchResponse {
+    bool success = 1;
+    uint32 accepted = 2;
+    uint32 rejected = 3;
+    repeated SubmitOrderResponse results = 4;
+}
+
+// Batch Run Matching (TPS optimization: 1 round-trip for N pairs)
+message RunMatchingBatchRequest {
+    repeated RunMatchingRequest pairs = 1;
+}
+
+message RunMatchingBatchResponse {
+    repeated RunMatchingResponse results = 1;
+}
+
+// Cancel Order
+message CancelOrderRequest {
+    string order_id = 1;
+    bytes signature = 2;        // Owner signature
+}
+
+message CancelOrderResponse {
+    bool success = 1;
+    string message = 2;
+}
+
+// Run Matching
+message RunMatchingRequest {
+    string input_mint = 1;
+    string output_mint = 2;
+    // Bucket matching configuration (Phase 1 optimization)
+    // If reference_price > 0, uses ParallelBucketMatcher for ~10-20x TPS improvement
+    uint64 reference_price = 3;     // Oracle price for bucket centering (0 = use pairwise matching)
+    uint64 tick_size_bps = 4;       // Tick size in basis points (default 100 = 1%)
+}
+
+message RunMatchingResponse {
+    repeated EncryptedMatch matches = 1;
+}
+
+message EncryptedMatch {
+    string bid_order_id = 1;
+    string ask_order_id = 2;
+    bytes encrypted_amount = 3;  // FHE ciphertext
+    bytes encrypted_price = 4;   // FHE ciphertext (clearing price)
+    // Decrypted limit prices for MEV surplus calculation
+    // These are extracted from the encrypted orders during matching
+    uint64 bid_limit_price = 5;  // Bidder's max willing price (fixed-point, 6 decimals)
+    uint64 ask_limit_price = 6;  // Asker's min willing price (fixed-point, 6 decimals)
+    uint64 bid_min_output = 7;   // Bidder's slippage threshold
+    uint64 ask_min_output = 8;   // Asker's slippage threshold
+    uint32 bid_order_type = 9;   // Bid order's type (0=Limit..4=GTC)
+    uint32 ask_order_type = 10;  // Ask order's type
+    bool bid_fully_filled = 11;  // Whether bid was fully filled
+    bool ask_fully_filled = 12;  // Whether ask was fully filled
+    bytes bid_encrypted_fill = 13;   // Fill amount encrypted to bid owner's BFV public key (~410KB, optional)
+    bytes ask_encrypted_fill = 14;   // Fill amount encrypted to ask owner's BFV public key (~410KB, optional)
+    bytes match_proof = 15;          // 128-byte BN254 Groth16 proof of correct match (Frontier 4)
+    bytes bid_commitment = 16;       // 32-byte MiMC commitment of bid order (public input for proof verification)
+    bytes ask_commitment = 17;       // 32-byte MiMC commitment of ask order (public input for proof verification)
+}
+
+// Decryption
+message DecryptionRequest {
+    string match_id = 1;
+    bytes encrypted_data = 2;    // FHE ciphertext to decrypt
+}
+
+message DecryptionResponse {
+    bytes share = 1;             // Partial decryption share
+    uint32 node_index = 2;       // This node's index
+    bool success = 3;
+    bytes signer_public_key = 4; // Node's public key (32 bytes)
+    bytes dleq_proof = 5;        // DLEQ proof of correct partial decryption
+}
+
+// Public Key
+message GetPublicKeyRequest {}
+
+message GetPublicKeyResponse {
+    bytes public_key = 1;
+    uint64 epoch = 2;
+    // SIMD public key for oblivious insertion (N=16384, 7 moduli, ~900KB).
+    // Clients use this to encrypt one-hot volume vectors for BFV2 wire format.
+    bytes simd_public_key = 3;
+    // Number of price buckets the SIMD matcher is configured for.
+    uint32 num_buckets = 4;
+}
+
+// Evaluation Key
+message GetEvaluationKeyRequest {}
+
+message GetEvaluationKeyResponse {
+    bytes evaluation_key = 1;
+    uint64 epoch = 2;
+}
+
+// Generate Match Proof
+message OrderPlaintext {
+    string order_id = 1;
+    string owner = 2;           // wallet address
+    uint64 amount = 3;          // Decrypted amount
+    uint64 price = 4;           // Decrypted limit price
+    uint64 min_output = 5;      // Minimum output threshold
+    bytes commitment = 6;       // 32-byte commitment hash
+    bytes commitment_nonce = 7; // 32-byte nonce for MiMC commitment in Groth16 proof
+}
+
+message GenerateProofRequest {
+    string match_id = 1;
+    OrderPlaintext bid_order = 2;
+    OrderPlaintext ask_order = 3;
+    uint64 clearing_price = 4;  // Final clearing price
+    uint64 clearing_amount = 5; // Final clearing amount
+}
+
+message GenerateProofResponse {
+    bool success = 1;
+    bytes proof = 2;            // 128-byte Groth16 proof (compressed BN254)
+    string error = 3;
+}
+
+// Health Check
+message HealthCheckRequest {}
+
+message HealthCheckResponse {
+    bool healthy = 1;
+    string version = 2;
+    bool ready = 3;           // Can accept requests
+    bool live = 4;            // Is responsive
+    string details = 5;       // JSON with detailed status
+}
+
+// ============================================================
+// Phase 4: Batch Processing Windows
+// ============================================================
+
+// Submit Batch Order - queued for next clearing cycle
+message SubmitBatchOrderRequest {
+    bytes encrypted_order = 1;   // Serialized FHE ciphertext
+    string input_mint = 2;
+    string output_mint = 3;
+    string owner = 4;            // wallet address
+    bytes commitment = 5;        // 32-byte commitment hash
+    bool is_bid = 6;             // true = bid, false = ask
+    uint32 bucket_hint = 7;      // Optional: price bucket hint (0-127)
+    uint32 order_type = 8;       // 0=Limit, 1=Market, 2=IOC, 3=PostOnly, 4=GTC
+    bytes user_public_key = 9;   // User's BFV public key for encrypting fill results (~205KB, optional)
+}
+
+message SubmitBatchOrderResponse {
+    bool success = 1;
+    string order_id = 2;         // Unique ID for status tracking
+    string message = 3;
+    uint32 pending_orders = 4;   // Orders waiting in batch
+    uint64 ms_until_clear = 5;   // Milliseconds until next clearing
+}
+
+// Get Batch Order Status
+message GetBatchOrderStatusRequest {
+    string order_id = 1;
+}
+
+message GetBatchOrderStatusResponse {
+    string order_id = 1;
+    string status = 2;           // pending, processing, matched, unmatched, cancelled, expired
+    uint64 batch_id = 3;         // Which batch this order was in (0 if still pending)
+    uint64 clearing_bucket = 4;  // Bucket where order was matched (if matched)
+    string message = 5;
+}
+
+// Get Batch Metrics
+message GetBatchMetricsRequest {}
+
+message GetBatchMetricsResponse {
+    uint64 total_orders_queued = 1;
+    uint64 total_clearings = 2;
+    uint32 pending_orders = 3;
+    double avg_orders_per_batch = 4;
+    uint64 last_clearing_duration_ms = 5;
+    uint64 ms_until_next_clear = 6;
+    uint32 last_batch_size = 7;
+    bool clearing_in_progress = 8;
+}
+
+// Trigger Clearing (admin/testing)
+message TriggerClearingRequest {
+    string base_mint = 1;
+    string quote_mint = 2;
+}
+
+message TriggerClearingResponse {
+    bool success = 1;
+    uint64 batch_id = 2;
+    uint32 orders_processed = 3;
+    uint64 duration_ms = 4;
+    uint32 matched_orders = 5;
+    uint32 unmatched_orders = 6;
+    string message = 7;
+}
+
+// ============================================================
+// Phase 5: Distributed Key Generation (DKG) Messages
+// ============================================================
+
+// DKG Round 1: Start ceremony and get commitments
+message DkgRound1Request {
+    uint64 epoch = 1;                    // Target key epoch
+    repeated string participants = 2;    // All participant node IDs
+    uint32 threshold = 3;                // Threshold for reconstruction
+}
+
+message DkgRound1Response {
+    bool success = 1;
+    string node_id = 2;                  // This node's ID
+    bytes polynomial_commitment = 3;     // Serialized PolynomialCommitment
+    bytes schnorr_proofs = 4;            // Serialized BatchSchnorrProof
+    bytes ecies_public_key = 5;          // This node's ECIES public key
+    string error = 6;
+}
+
+// DKG Process Round 1: Receive and verify another node's Round 1 message
+message DkgProcessRound1Request {
+    string sender_node_id = 1;
+    bytes polynomial_commitment = 2;
+    bytes schnorr_proofs = 3;
+    bytes ecies_public_key = 4;
+}
+
+message DkgProcessRound1Response {
+    bool success = 1;
+    bool ready_for_round2 = 2;           // True if all Round 1 messages received
+    string error = 3;
+}
+
+// DKG Round 2: Get encrypted shares to send to other nodes
+message DkgRound2Request {}
+
+message DkgRound2Response {
+    bool success = 1;
+    repeated DkgEncryptedShare shares = 2;
+    string error = 3;
+}
+
+message DkgEncryptedShare {
+    string recipient_node_id = 1;
+    bytes encrypted_share = 2;           // ECIES-encrypted share
+}
+
+// DKG Process Round 2: Receive and verify an encrypted share
+message DkgProcessRound2Request {
+    string sender_node_id = 1;
+    bytes encrypted_share = 2;
+}
+
+message DkgProcessRound2Response {
+    bool success = 1;
+    bool ready_for_finalize = 2;         // True if all shares received
+    string error = 3;
+}
+
+// DKG Finalize: Compute final key share
+message DkgFinalizeRequest {}
+
+message DkgFinalizeResponse {
+    bool success = 1;
+    uint32 node_index = 2;               // This node's index (1-based)
+    bytes group_public_key = 3;          // Combined group public key
+    bytes verification_key = 4;          // This node's verification key
+    string error = 5;
+}
+
+// DKG Get Status
+message DkgGetStatusRequest {}
+
+message DkgGetStatusResponse {
+    string status = 1;                   // not_started, round1, round2, complete, failed
+    uint64 epoch = 2;
+    uint32 round1_received = 3;
+    uint32 round2_received = 4;
+    uint32 total_participants = 5;
+    uint32 threshold = 6;
+}
+
+// ============================================================
+// Frontier 2B: Threshold Peek Messages
+// ============================================================
+
+// GetCrossingFlags: Run clearing and extract crossing ciphertext
+message GetCrossingFlagsRequest {
+    string base_mint = 1;
+    string quote_mint = 2;
+}
+
+message GetCrossingFlagsResponse {
+    bool success = 1;
+    bytes crossing_ciphertext_c0 = 2;    // c0 polynomial in RNS/NTT domain (u64 LE)
+    bytes crossing_ciphertext_c1 = 3;    // c1 polynomial in RNS/NTT domain (u64 LE)
+    uint32 poly_degree = 4;              // N (polynomial modulus degree)
+    uint32 num_moduli = 5;               // |Q| (number of RNS moduli)
+    repeated uint64 moduli = 6;          // RNS moduli values
+    uint64 plain_modulus = 7;            // Plaintext modulus (p)
+    uint32 num_buckets = 8;              // Number of price buckets
+    string peek_id = 9;                  // Unique ID for this peek session
+    string error = 10;
+}
+
+// ComputePeekShare: Node computes partial BFV decryption of crossing flags
+message ComputePeekShareRequest {
+    string peek_id = 1;
+    bytes crossing_ciphertext_c1 = 2;    // c1 polynomial for partial decryption
+    uint32 poly_degree = 3;
+    uint32 num_moduli = 4;
+    repeated uint64 moduli = 5;
+}
+
+message ComputePeekShareResponse {
+    bool success = 1;
+    uint32 node_index = 2;               // This node's index (1-based)
+    bytes partial_decryption = 3;        // c1 * s_i (mod Q) in RNS/NTT (u64 LE)
+    string error = 4;
+}
+
+// SubmitPeekResult: Submit threshold-combined crossing flags, get fills
+message SubmitPeekResultRequest {
+    string peek_id = 1;
+    string base_mint = 2;
+    string quote_mint = 3;
+    repeated bool crossing_flags = 4;    // Threshold-decrypted crossing booleans
+    uint32 num_buckets = 5;
+}
+
+message SubmitPeekResultResponse {
+    bool success = 1;
+    repeated EncryptedMatch matches = 2; // Per-order fill results
+    uint32 clearing_bucket = 3;          // Clearing bucket in price domain
+    uint64 clearing_price = 4;
+    uint64 matched_volume = 5;
+    string error = 6;
+}
+
+// ============================================================
+// Frontier 3: CLOB Messages
+// ============================================================
+
+// MatchSingleOrder: Submit order and match immediately against resting book
+message MatchSingleOrderRequest {
+    string order_id = 1;
+    bytes encrypted_order = 2;           // Serialized FHE ciphertext (BFV)
+    string input_mint = 3;
+    string output_mint = 4;
+    string owner = 5;
+    bytes commitment = 6;
+    uint32 order_type = 7;               // 0=Limit, 1=Market, 2=IOC, 3=PostOnly, 4=GTC
+    bytes user_public_key = 8;           // User's BFV public key for encrypting fill results (~205KB, optional)
+}
+
+message ClobOrderFill {
+    string resting_order_id = 1;
+    string resting_owner = 2;
+    uint64 price = 3;
+    uint64 volume = 4;
+    bytes encrypted_fill_volume = 5;     // Volume encrypted to resting owner's BFV public key (optional)
+}
+
+message MatchSingleOrderResponse {
+    bool success = 1;
+    repeated ClobOrderFill fills = 2;
+    uint64 total_filled = 3;
+    uint64 remaining = 4;
+    bool is_resting = 5;                 // true if remainder placed on book
+    string resting_order_id = 6;         // if resting, the new resting order ID
+    bool rejected = 7;                   // true if PostOnly that would cross
+    string error = 8;
+    bytes taker_encrypted_total_fill = 9;  // Total filled amount encrypted to taker's BFV public key (optional)
+}
+
+// MatchOrderBatch: Submit multiple orders, decrypt parallel, match sequential
+message MatchOrderBatchRequest {
+    repeated MatchSingleOrderRequest orders = 1;
+}
+
+message MatchOrderBatchResponse {
+    bool success = 1;
+    repeated MatchSingleOrderResponse results = 2;  // One result per input order, same order
+    string error = 3;
+}
+
+// CancelRestingOrder: Cancel a resting order from the CLOB
+message CancelRestingOrderRequest {
+    string order_id = 1;
+    string base_mint = 2;
+    string quote_mint = 3;
+}
+
+message CancelRestingOrderResponse {
+    bool success = 1;
+    uint64 cancelled_volume = 2;
+    string error = 3;
+}
+
+// GetBookDepth: Get order book depth (bid/ask levels and volumes)
+message GetBookDepthRequest {
+    string base_mint = 1;
+    string quote_mint = 2;
+    uint32 max_levels = 3;               // 0 = all levels
+}
+
+message ClobBookLevel {
+    uint64 price = 1;
+    uint64 volume = 2;
+    uint32 order_count = 3;
+}
+
+message GetBookDepthResponse {
+    bool success = 1;
+    repeated ClobBookLevel bids = 2;     // sorted high→low
+    repeated ClobBookLevel asks = 3;     // sorted low→high
+    uint64 best_bid = 4;
+    uint64 best_ask = 5;
+    uint64 spread = 6;
+    uint64 total_bid_volume = 7;
+    uint64 total_ask_volume = 8;
+    uint32 total_orders = 9;
+    string error = 10;
+}
+
+// ============================================================
+// Frontier 6: Encrypted Perpetual Futures Messages
+// ============================================================
+
+// OpenPosition: Open a new perpetual position
+message OpenPositionRequest {
+    string position_id = 1;
+    string owner = 2;                    // Wallet address
+    string market = 3;                   // e.g. "ETH-PERP"
+    uint32 side = 4;                     // 0=Long, 1=Short
+    bytes encrypted_size = 5;            // BFV ciphertext of position size (lots)
+    bytes encrypted_collateral = 6;      // BFV ciphertext of collateral (dollar ticks)
+    uint64 size_plaintext = 7;           // Plaintext size for shadow tracking (decrypted at ingestion)
+    uint64 entry_price_plaintext = 8;    // Plaintext entry price (ticks)
+    uint64 collateral_plaintext = 9;     // Plaintext collateral for shadow tracking
+}
+
+message OpenPositionResponse {
+    bool success = 1;
+    string position_id = 2;
+    uint32 slot_index = 3;              // SIMD slot assigned to this position
+    string error = 4;
+}
+
+// ClosePosition: Close an existing position
+message ClosePositionRequest {
+    string position_id = 1;
+    string market = 2;
+}
+
+message ClosePositionResponse {
+    bool success = 1;
+    uint64 pnl_amount = 2;             // Absolute PnL value
+    bool is_profit = 3;                 // true = profit, false = loss
+    uint64 returned_collateral = 4;     // Collateral returned to owner
+    string error = 5;
+}
+
+// UpdateMarkPrice: Update mark price for a market
+message UpdateMarkPriceRequest {
+    string market = 1;
+    uint64 mark_price = 2;             // New mark price (ticks)
+}
+
+message UpdateMarkPriceResponse {
+    bool success = 1;
+    uint64 previous_price = 2;
+    uint32 active_positions = 3;
+    string error = 4;
+}
+
+// CheckMarginHealth: Run SIMD-batched margin health check
+message CheckMarginHealthRequest {
+    string market = 1;
+}
+
+message CheckMarginHealthResponse {
+    bool success = 1;
+    uint32 total_positions = 2;
+    uint32 healthy_count = 3;
+    uint32 liquidatable_count = 4;
+    repeated LiquidatablePosition liquidatable = 5;
+    uint64 check_duration_ms = 6;       // Time taken for FHE health check
+    string error = 7;
+}
+
+message LiquidatablePosition {
+    string position_id = 1;
+    string owner = 2;
+    uint32 side = 3;                    // 0=Long, 1=Short
+}
+
+// GetPositionStatus: Get status of a specific position
+message GetPositionStatusRequest {
+    string position_id = 1;
+    string market = 2;
+}
+
+message GetPositionStatusResponse {
+    bool success = 1;
+    bool is_active = 2;
+    string owner = 3;
+    uint32 side = 4;                    // 0=Long, 1=Short
+    uint32 slot_index = 5;
+    uint64 mark_price = 6;             // Current mark price for this market
+    uint64 maintenance_margin_bps = 7;  // Maintenance margin in basis points
+    string error = 8;
+}

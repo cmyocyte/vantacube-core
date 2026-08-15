@@ -1,0 +1,44 @@
+{
+  "name": "@nexus/sdk",
+  "version": "0.2.0",
+  "description": "Nexus SDK - Privacy Layer for Hyperliquid",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc --watch",
+    "test": "vitest run",
+    "test:coverage": "vitest run --coverage",
+    "lint": "eslint src --ext ts"
+  },
+  "dependencies": {
+    "@fhe-dex/bfv-wasm": "workspace:*",
+    "viem": "^2.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.10.0",
+    "eslint": "^8.55.0",
+    "typescript": "^5.3.0",
+    "vitest": "^1.0.0"
+  },
+  "peerDependencies": {
+    "viem": "^2.0.0"
+  },
+  "keywords": [
+    "fhe",
+    "nexus",
+    "hyperliquid",
+    "evm",
+    "sdk",
+    "privacy",
+    "dark-pool"
+  ],
+  "license": "MIT"
+}

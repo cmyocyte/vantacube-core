@@ -1,0 +1,238 @@
+# FHE DEX Prometheus Alert Rules
+# Deploy to Prometheus/Alertmanager or Grafana Cloud
+
+groups:
+  - name: fhe-dex-availability
+    rules:
+      # Server availability
+      - alert: FheDexServerDown
+        expr: up{job="fhe-dex-server"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "FHE DEX server is down"
+          description: "Server {{ $labels.instance }} has been unreachable for more than 1 minute."
+
+      # Health check failures
+      - alert: FheDexUnhealthy
+        expr: fhe_dex_health_status{status="unhealthy"} == 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "FHE DEX server is unhealthy"
+          description: "Server {{ $labels.instance }} health check is failing."
+
+      # Database connection issues
+      - alert: FheDexDatabaseDown
+        expr: fhe_dex_database_healthy == 0
+        for: 30s
+        labels:
+          severity: critical
+        annotations:
+          summary: "FHE DEX database connection lost"
+          description: "Server {{ $labels.instance }} cannot connect to PostgreSQL."
+
+      # Redis connection issues
+      - alert: FheDexRedisDown
+        expr: fhe_dex_redis_healthy == 0
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "FHE DEX Redis connection lost"
+          description: "Server {{ $labels.instance }} cannot connect to Redis. Rate limiting and nonce tracking may be degraded."
+
+  - name: fhe-dex-performance
+    rules:
+      # High request latency
+      - alert: FheDexHighLatency
+        expr: histogram_quantile(0.95, sum(rate(fhe_dex_http_request_duration_seconds_bucket[5m])) by (le, path)) > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High API latency detected"
+          description: "95th percentile latency for {{ $labels.path }} is {{ $value }}s (threshold: 2s)."
+
+      # High error rate
+      - alert: FheDexHighErrorRate
+        expr: |
+          (
+            sum(rate(fhe_dex_http_errors_total[5m])) by (instance)
+            /
+            sum(rate(fhe_dex_http_requests_total[5m])) by (instance)
+          ) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High error rate detected"
+          description: "Error rate is {{ $value | humanizePercentage }} (threshold: 5%)."
+
+      # FHE matching taking too long
+      - alert: FheDexSlowMatching
+        expr: histogram_quantile(0.95, sum(rate(fhe_dex_fhe_match_duration_seconds_bucket[5m])) by (le)) > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "FHE matching is slow"
+          description: "95th percentile FHE matching time is {{ $value }}s (threshold: 10s)."
+
+      # FHE decryption taking too long
+      - alert: FheDexSlowDecryption
+        expr: histogram_quantile(0.95, sum(rate(fhe_dex_fhe_decryption_duration_seconds_bucket[5m])) by (le)) > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "FHE decryption is slow"
+          description: "95th percentile decryption time is {{ $value }}s (threshold: 5s)."
+
+  - name: fhe-dex-orders
+    rules:
+      # High pending orders (order backlog)
+      - alert: FheDexOrderBacklog
+        expr: fhe_dex_pending_orders > 100
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Large order backlog"
+          description: "{{ $value }} orders pending (threshold: 100). Matching may be congested."
+
+      # Settlement failures
+      - alert: FheDexSettlementFailures
+        expr: increase(fhe_dex_settlements_refunded_total[5m]) > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Settlement failures detected"
+          description: "{{ $value }} settlements failed in the last 5 minutes."
+
+      # No orders being submitted
+      - alert: FheDexNoOrderFlow
+        expr: rate(fhe_dex_orders_submitted_total[10m]) == 0
+        for: 30m
+        labels:
+          severity: info
+        annotations:
+          summary: "No order activity"
+          description: "No orders submitted in the last 30 minutes. This may be normal during low activity periods."
+
+  - name: fhe-dex-resources
+    rules:
+      # High memory usage
+      - alert: FheDexHighMemoryUsage
+        expr: |
+          (
+            process_resident_memory_bytes{job="fhe-dex-server"}
+            /
+            node_memory_MemTotal_bytes
+          ) > 0.8
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High memory usage"
+          description: "Server {{ $labels.instance }} is using {{ $value | humanizePercentage }} of available memory."
+
+      # High CPU usage
+      - alert: FheDexHighCpuUsage
+        expr: |
+          rate(process_cpu_seconds_total{job="fhe-dex-server"}[5m]) > 0.8
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High CPU usage"
+          description: "Server {{ $labels.instance }} CPU usage is high."
+
+      # Event loop lag
+      - alert: FheDexEventLoopLag
+        expr: nodejs_eventloop_lag_seconds > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Event loop lag detected"
+          description: "Event loop lag is {{ $value }}s. Server may be overloaded."
+
+  - name: fhe-dex-websocket
+    rules:
+      # WebSocket connection drop
+      - alert: FheDexWsConnectionDrop
+        expr: delta(fhe_dex_ws_connections[5m]) < -10
+        for: 1m
+        labels:
+          severity: warning
+        annotations:
+          summary: "WebSocket connections dropping"
+          description: "{{ $value }} WebSocket connections dropped in 5 minutes."
+
+      # High WebSocket message rate
+      - alert: FheDexHighWsMessageRate
+        expr: rate(fhe_dex_ws_messages_total{direction="in"}[1m]) > 1000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High WebSocket message rate"
+          description: "Receiving {{ $value }} messages/second. Check for potential DoS."
+
+  - name: fhe-dex-security
+    rules:
+      # Replay attack attempts
+      - alert: FheDexReplayAttempts
+        expr: increase(fhe_dex_replay_attacks_detected_total[5m]) > 10
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Replay attack attempts detected"
+          description: "{{ $value }} replay attack attempts in the last 5 minutes."
+
+      # Rate limiting triggered frequently
+      - alert: FheDexRateLimitTriggered
+        expr: increase(fhe_dex_rate_limit_exceeded_total[5m]) > 100
+        for: 5m
+        labels:
+          severity: info
+        annotations:
+          summary: "Rate limiting triggered frequently"
+          description: "{{ $value }} requests rate limited in 5 minutes. May indicate abuse."
+
+      # Invalid signature attempts
+      - alert: FheDexInvalidSignatures
+        expr: increase(fhe_dex_invalid_signatures_total[5m]) > 20
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Many invalid signature attempts"
+          description: "{{ $value }} invalid signature attempts in 5 minutes. May indicate attack."
+
+  - name: fhe-dex-coprocessor
+    rules:
+      # Coprocessor disconnected
+      - alert: FheDexCoprocessorDown
+        expr: fhe_dex_coprocessor_connected == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "FHE coprocessor disconnected"
+          description: "Cannot connect to FHE coprocessor. Order matching is unavailable."
+
+      # Coprocessor gRPC errors
+      - alert: FheDexCoprocessorErrors
+        expr: rate(fhe_dex_coprocessor_errors_total[5m]) > 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Coprocessor communication errors"
+          description: "{{ $value }} errors/second communicating with coprocessor."

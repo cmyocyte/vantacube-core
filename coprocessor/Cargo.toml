@@ -1,0 +1,310 @@
+[package]
+name = "fhe-dex-coprocessor"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "fhe_dex_coprocessor"
+path = "src/lib.rs"
+
+[[bin]]
+name = "fhe-coprocessor"
+path = "src/main.rs"
+
+[features]
+default = ["heongpu"]
+# HEonGPU BFV backend (GPU-accelerated, production default)
+# Requires HEonGPU C++ library + CUDA toolkit
+heongpu = []
+# Legacy tfhe-rs backend (CPU-based, for testing/compatibility)
+# Requires Rust 1.91.1+
+tfhe-backend = ["dep:tfhe"]
+# GPU acceleration via TFHE-rs CUDA backend (requires tfhe-backend)
+gpu = ["tfhe-backend", "tfhe/gpu"]
+# HTTP load test benchmark
+http-bench = []
+
+[dependencies]
+# Crypto crate for Groth16 proof generation (without anchor features)
+fhe-dex-crypto = { path = "../crypto", default-features = false }
+
+# FHE - Fully Homomorphic Encryption (optional legacy backend)
+tfhe = { workspace = true, optional = true }
+
+# fhe crate — used for client-compatible key serialization and ciphertext decryption
+# (bfv-wasm encrypts using this crate; HEonGPU uses its own C++ format internally)
+fhe = "0.1.1"
+fhe-math = "0.1.1"
+fhe-traits = "0.1.1"
+
+# Async runtime
+tokio.workspace = true
+tokio-stream.workspace = true
+
+# gRPC
+tonic.workspace = true
+prost.workspace = true
+
+# HTTP server (Phase 1: direct order ingestion, no gRPC hop)
+axum = { version = "0.8", features = ["ws"] }
+tower = "0.5"
+tower-http = { version = "0.6", features = ["cors", "limit", "trace"] }
+base64 = "0.22"
+uuid = { version = "1", features = ["v4"] }
+
+# Serialization
+serde.workspace = true
+serde_json.workspace = true
+bincode = "1.3"
+
+# Cryptography
+sha2 = "0.10"
+tiny-keccak = { version = "2", features = ["keccak"] }
+hex = "0.4"
+rand = "0.8"
+rand_09 = { package = "rand", version = "0.9" }
+
+# Arkworks (for Groth16 types and threshold crypto)
+ark-bls12-381.workspace = true
+ark-bn254.workspace = true
+ark-ff.workspace = true
+ark-ec.workspace = true
+ark-serialize.workspace = true
+
+# Error handling
+thiserror.workspace = true
+anyhow.workspace = true
+
+# Concurrent data structures
+dashmap = "6.0"
+
+# Parallel iteration
+rayon = "1.10"
+
+# Async utilities
+futures = "0.3"
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "json"] }
+
+# Metrics
+prometheus = "0.13"
+lazy_static = "1.4"
+
+# HTTP client (mark price oracle + load test benchmark)
+reqwest = { version = "0.12", features = ["json"] }
+
+# EVM / HyperEVM integration
+alloy = { version = "1.0", features = ["full", "signer-local"] }
+alloy-primitives = "1.0"
+alloy-sol-types = "1.0"
+
+[build-dependencies]
+tonic-build = "0.12"
+
+[dev-dependencies]
+criterion = { version = "0.5", features = ["html_reports"] }
+tempfile = "3.10"
+proptest = "1.4"
+
+[[bench]]
+name = "fhe_ops"
+harness = false
+required-features = ["tfhe-backend"]
+
+[[bench]]
+name = "phase1_benchmarks"
+harness = false
+required-features = ["tfhe-backend"]
+
+[[bench]]
+name = "heongpu_bench"
+harness = false
+required-features = ["heongpu"]
+
+[[bin]]
+name = "batch_perf"
+path = "tests/batch_perf.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "mul_perf"
+path = "tests/mul_perf.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "verify_perf"
+path = "tests/verify_perf.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "clearing_estimate"
+path = "tests/clearing_estimate.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "comparison_test"
+path = "tests/comparison_test.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "debug_ops"
+path = "tests/debug_ops.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "clearing_benchmark"
+path = "tests/clearing_benchmark.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "clearing_latency_benchmark"
+path = "tests/clearing_latency_benchmark.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "debug_clearing"
+path = "tests/debug_clearing.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "multi_gpu_test"
+path = "tests/multi_gpu_test.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "comparison_benchmark_suite"
+path = "tests/comparison_benchmark_suite.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "comparison_test_vectors"
+path = "tests/comparison_test_vectors.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "phase2_gpu_integration"
+path = "tests/phase2_gpu_integration.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "bsgs_accuracy_test"
+path = "tests/bsgs_accuracy_test.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "latency_table"
+path = "tests/latency_table.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "e2e_gpu_pipeline"
+path = "tests/e2e_gpu_pipeline.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "e2e_simd_integration"
+path = "tests/e2e_simd_integration.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "bucket_scaling_benchmark"
+path = "tests/bucket_scaling_benchmark.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "ranged_comparison_test"
+path = "tests/ranged_comparison_test.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "serialization_test"
+path = "tests/serialization_test.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "stress_test"
+path = "tests/stress_test.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "quantization_test"
+path = "tests/quantization_test.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "debug_prefix_sum"
+path = "tests/debug_prefix_sum.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "resting_book_gpu_test"
+path = "tests/resting_book_gpu_test.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "simd_lookup_gpu_test"
+path = "tests/simd_lookup_gpu_test.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "multi_gpu_sequential_test"
+path = "tests/multi_gpu_sequential_test.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "resting_book_benchmark"
+path = "tests/resting_book_benchmark.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "multi_gpu_h100_benchmark"
+path = "tests/multi_gpu_h100_benchmark.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "ciphertext_validity_integration"
+path = "tests/ciphertext_validity_integration.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "per_user_encrypted_fills_test"
+path = "tests/per_user_encrypted_fills_test.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "perp_integration_test"
+path = "tests/perp_integration_test.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "tps_benchmark"
+path = "tests/tps_benchmark.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "http_tps_benchmark"
+path = "tests/http_tps_benchmark.rs"
+required-features = ["http-bench"]
+
+[[bin]]
+name = "multi_gpu_pool_test"
+path = "tests/multi_gpu_pool_test.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "batch_upload_test"
+path = "tests/batch_upload_test.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "multi_gpu_clearing_test"
+path = "tests/multi_gpu_clearing_test.rs"
+required-features = ["heongpu"]
+
+[[bin]]
+name = "threshold_fill_gpu_test"
+path = "tests/threshold_fill_gpu_test.rs"
+required-features = ["heongpu"]

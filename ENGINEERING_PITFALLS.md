@@ -1,0 +1,263 @@
+# Engineering Pitfalls - FHE DEX
+
+> Hard-won lessons from building a fully homomorphic encryption matching engine on GPU.
+> Each entry documents a bug, subtle invariant, or cross-system incompatibility that caused test failures during development. These represent months of accumulated knowledge that any team building on BFV + HEonGPU would need to independently rediscover.
+
+---
+
+## 1. FHE Correctness
+
+### 1.1 Volume Quantization Must Use Independent Per-Side Scaling
+
+**Where**: `quantize_order_batch()` in `simd_matcher.rs`
+
+**Problem**: BSGS comparison is exact for |diff| ≤ 15, so order volumes must be quantized to fit. Using a shared scale factor (`15 / max(bid_total, ask_total)`) causes floor division to make the smaller side permanently below the larger side at every SIMD slot, breaking `ge_bsgs` crossing detection.
+
+**Example**: 24 buys vs 25 sells → shared scale → bid=14, ask=15 → `ge(14,15) = FALSE` → `matched_volume = 0`. But the market should cross.
+
+**Fix**: Scale each side independently (`15/bid_total`, `15/ask_total`). Both sides reach ~15 at their respective slots. Settlement uses original unscaled values via `actual_matched_volume()`.
+
+### 1.2 Chebyshev Polynomial Comparison Range
+
+**Where**: `ComparisonOperator::ge/le` in `comparison.rs`
+
+**Problem**: Chebyshev polynomial approximation of the sign function is exact only for |diff| ≤ 3. Values outside this range produce wrong results silently. Tests using `EncryptedBookManager`/`EncryptedLevelLookup` must keep ALL crossing price differences within ±3.
+
+**Fix**: Production SIMD clearing pipeline uses BSGS comparison (|diff| ≤ 15) instead.
+
+### 1.3 SIMD Reduce-Sum Accumulates Noise from Empty Slots
+
+**Where**: `simd_reduce_sum()` in `simd_matcher.rs`
+
+**Problem**: `simd_reduce_sum` adds values from ALL N/2 slots. When most slots contain "approximately 0" from a Chebyshev comparison (not exact 0), the accumulated noise overwhelms the actual signal.
+
+**Fix**: Production `apply_match_result()` decrypts per-slot and does greedy fill in plaintext. Never use `simd_reduce_sum` on comparison output.
+
+### 1.4 Bucket Inversion for SIMD Clearing
+
+**Where**: `add_order_with_volume()` in `simd_matcher.rs`, `encryptObliviousOrder()` in `bfv-wasm`
+
+**Problem**: `price_to_bucket()` maps high prices to high indices. But SIMD clearing (prefix sum for bids, suffix sum for asks) needs aggressive bids at LOW slots and aggressive asks at HIGH slots. Without inversion, bid/ask aggregate curves are reversed and clearing finds the wrong price.
+
+**Fix**: Both sides use `simd_slot = num_buckets - 1 - price_bucket`. V1 does this server-side in `add_order_with_volume()`. V2 (oblivious) does this client-side. Bug found Feb 2026: V2 asks were NOT inverted - only manifests with multiple V2 sell orders at different prices.
+
+### 1.5 EncryptedBool Threshold vs Exact Decryption
+
+**Where**: `EncryptedBool::decrypt()` in BFV comparison output
+
+**Problem**: `decrypt()` uses a threshold check (`val < p/2`), which treats 0 as TRUE. For BSGS comparison output, both 0 (FALSE) and 1 (TRUE) satisfy `val < p/2`, so both decrypt as TRUE.
+
+**Fix**: Use `decrypt_strict()` or check `slot_val == 1` (exact equality) for polynomial comparison results used as boolean flags.
+
+### 1.6 SIMD Depth Requirements
+
+**Where**: `BfvParams::for_ranged_comparison()` in `params.rs`
+
+**Problem**: SIMD clearing with 128+ buckets requires 7+ rotate+add rounds for prefix/suffix sums, then BSGS comparison at depth 5. Total depth exceeds 5 (the "comparison" parameter set). Decryption produces garbage silently.
+
+**Fix**: Use `BfvParams::for_ranged_comparison()` (depth 6, moduli chain `[60,40,40,40,40,40,60]`).
+
+### 1.7 Galois Key Rotation Range
+
+**Where**: `BfvOperator::rotate()` in `heongpu/operator.rs`
+
+**Problem**: Default Galois keys only support rotations in [-255, 255]. For 512+ buckets, prefix sums need larger rotation steps, which silently produce wrong results.
+
+**Fix**: Generate custom power-of-2 rotation keys (both positive and negative) up to N/2.
+
+### 1.8 `mul_plain`/`add_plain` Broadcast Requirement
+
+**Where**: All `mul_plain()` and `add_plain()` calls
+
+**Problem**: Passing `&[val]` (single-element slice) to `mul_plain`/`add_plain` only populates slot 0. All other slots get 0 (for mul) or unchanged (for add).
+
+**Fix**: Always broadcast: `vec![val; slot_count]`.
+
+---
+
+## 2. HEonGPU Bugs Found and Fixed
+
+### 2.1 Secret Key RNS Kernel Bug
+
+**Where**: `secretkey_rns_kernel` in HEonGPU `keygeneration.cu:78`
+
+**Problem**: `Secretkey::from_poly()` calls `secretkey_rns_kernel` which maps ALL negative secret key coefficients to `modulus - 1`, assuming ternary distribution {-1, 0, 1}. The `fhe` crate generates CBD (centered binomial distribution, variance=10) secret keys with coefficients in [-20, +20]. Coefficient -7 becomes `modulus - 1` instead of `modulus - 7`.
+
+**Impact**: Complete decryption failure for any key generated by the `fhe` crate.
+
+**Fix**: CPU-side RNS reduction (`q_val - abs(v)`) + `cudaMemcpy` + `GPU_NTT_Inplace`, bypassing the buggy kernel entirely. Also patched HEonGPU kernel source.
+
+### 2.2 No `sub_plain` Operation
+
+**Where**: HEonGPU operator API
+
+**Problem**: HEonGPU has `add_plain` but no `sub_plain`. Attempting subtraction via negating the plaintext and adding doesn't work naively.
+
+**Fix**: Use modular negation: `add_plain(p - vol)` where `p = 786,433`. Same depth cost as `add_plain` (depth 0). Used in CLOB epoch resets.
+
+### 2.3 Single-Device Memory Pool Limitation
+
+**Where**: HEonGPU 1.1 `BfvContext` constructor
+
+**Problem**: HEonGPU 1.1 uses a global CUDA memory pool tied to the first `BfvContext` created. Creating contexts on a second GPU device corrupts the pool. Multi-GPU parallelism with separate per-device contexts is impossible.
+
+**Impact**: Blocks multi-GPU scaling. Single GH200 only. The 4xH100 cluster can only use one device.
+
+**Workaround**: Horizontal sharding by trading pair across separate processes (each owns one GPU).
+
+### 2.4 GPU Saturation at N=16384
+
+**Where**: All batch/stream operations at N=16384
+
+**Problem**: At polynomial degree N=16384 with 7 RNS moduli (ranged comparison context), a single BFV operation (MUL, rotate+add) already saturates the GH200's compute units. `mul_batch()` and `_with_stream` variants add launch overhead without parallelism benefit. Stream-parallel clearing is 2x slower than sequential (5.1ms vs 2.6ms).
+
+**Fix**: Use sequential execution. Stream parallelism only helps at smaller N (e.g., N=8192 with 4 moduli).
+
+---
+
+## 3. Cross-System Format Incompatibilities
+
+### 3.1 NTT Slot Permutation Mismatch
+
+**Where**: `fhe_compat.rs`, `encode_slots_for_heongpu()` in `simd_matcher.rs`
+
+**Problem**: The `fhe` crate and HEonGPU use different NTT primitive roots for the plaintext modulus. Encoding slots with `Encoding::simd()` (fhe crate's NTT) produces wrong slot assignments in HEonGPU (e.g., logical slot 85 ends up in physical slot 6325).
+
+**Fix**: Use `encode_slots_for_heongpu()` which performs HEonGPU's INTT in Rust (O(N^2), correctness-critical, not performance-critical), then encode via `Encoding::poly()` to bypass the fhe crate's NTT entirely.
+
+### 3.2 Ciphertext Validator Format Mismatch
+
+**Where**: `CiphertextValidator` in `ciphertext_validator.rs`
+
+**Problem**: `CiphertextValidator` validates HEonGPU's raw RNS layout (`2 * N * |Q| * 8 = 524,288 bytes` for client context). The `fhe` crate serializes ciphertexts differently (409,630 bytes with protobuf metadata). Testing the validator with `fhe` crate bytes always fails.
+
+**Fix**: Only validate HEonGPU-format ciphertexts. Use synthetic RNS data for validator unit tests.
+
+### 3.3 bfv-wasm Stale Build / Encoding Mismatch
+
+**Where**: `bfv-wasm/pkg/` vs `bfv-wasm/src/lib.rs`
+
+**Problem**: The WASM package directory (`pkg/`) may contain a stale build that encodes `bucket_index` as u8, while the current source uses u16. Cross-WASM bincode deserialization also fails silently.
+
+**Fix**: Parser in `order.rs` auto-detects u8 vs u16 encoding. Always rebuild with `wasm-pack build --target nodejs --release` after source changes. Use manual byte parsing instead of `bincode::deserialize` for cross-WASM reliability.
+
+### 3.4 bfv-wasm Module Loading (Node.js target)
+
+**Where**: Integration tests loading `bfv-wasm/pkg/`
+
+**Problem**: `wasm-pack --target nodejs` generates a module that auto-loads WASM synchronously via `require('fs').readFileSync` at import time. Calling `initSync()` or `default()` (which don't exist) crashes.
+
+**Fix**: Just `await import(jsPath)` and use named exports directly (`initBfv`, `encryptOrder`, etc.).
+
+### 3.5 gRPC Message Size Limit
+
+**Where**: tonic server + gRPC-js client
+
+**Problem**: Encrypted orders are ~1.2MB each. Default gRPC message limit (4MB) is insufficient when batching multiple orders.
+
+**Fix**: tonic server: `.max_decoding_message_size(16 * 1024 * 1024)`. gRPC-js client: `grpc.max_send_message_length: 16 * 1024 * 1024`.
+
+---
+
+## 4. Architecture / Integration
+
+### 4.1 Order Deduplication Race Condition
+
+**Where**: `DoubleBufferedSimdBook::stage_order()` in `simd_buckets.rs`
+
+**Problem**: Without deduplication, async pre-submit (HTTP arrival) and batch submit (`processBatch`) race to stage the same order, causing double volumes and wrong clearing results.
+
+**Fix**: `seen_ids: HashSet` in `stage_order()`. Dedup set cleared on `drain_into_matcher()`.
+
+### 4.2 Pair Key Derivation Was Side-Dependent
+
+**Where**: `pair_key_for_order()` in `fhe-coordinator.ts`
+
+**Problem**: Old code derived the pair key differently for buy vs sell orders (Buy → (output, input), Sell → (input, output)). If both sides of a trade use the same `inputMint`/`outputMint`, they end up in different pair buckets, producing zero matched volume.
+
+**Fix**: Canonical lexicographic ordering: `min(input, output), max(input, output)`.
+
+### 4.3 processBatch Error Isolation
+
+**Where**: `processBatch()` in `fhe-coordinator.ts`
+
+**Problem**: Buy and sell orders may have different `inputMint`/`outputMint` directions. A single failing pair (e.g., bad ciphertext) would crash the entire batch, blocking all other pairs.
+
+**Fix**: Per-pair `try/catch` inside the batch loop. Normalize direction via `reversePair` check.
+
+### 4.4 Stale Nested package.json
+
+**Where**: `server/src/package.json` (should not exist)
+
+**Problem**: A stale copy of the root `package.json` in `server/src/` lacked `"type": "module"`. TypeScript's NodeNext resolution uses the nearest `package.json` for module detection, causing compiled output to be CJS instead of ESM. Subtle runtime failures.
+
+**Fix**: Delete `server/src/package.json`.
+
+### 4.5 Phantom EVM Bridge Limitations
+
+**Where**: Wallet integration in React client
+
+**Problem**: Phantom's EVM bridge only supports: `eth_requestAccounts`, `eth_accounts`, `eth_signTypedData_v4` (EIP-712 with domain name+version only, NO chainId or chainId:1 only). It does NOT support: `personal_sign`, `eth_chainId`, `eth_call`, `wallet_switchEthereumChain`. Hyperliquid chain IDs (998/999) in the EIP-712 domain cause a crash. wagmi's connector system is incompatible.
+
+**Fix**: Removed wagmi entirely. Standalone `WalletContext.tsx` calls `window.phantom.ethereum` directly. EIP-712 domain uses name+version only (no chainId). `eth_requestAccounts` must be called before any React 18 state update in click handler.
+
+### 4.6 GH200 Dual Directory Sync
+
+**Where**: Deployment to GH200
+
+**Problem**: The GH200 has two copies of the coprocessor: outer (`~/fhe-dex/coprocessor/`) and inner (`~/fhe-dex/coprocessor/coprocessor/`). Cargo builds from the inner directory. The outer `Cargo.toml` (65 lines) is the workspace manifest, not the crate manifest (inner, 257 lines).
+
+**Fix**: Always sync BOTH directories when uploading. Verify with `wc -l` on both paths.
+
+---
+
+## 5. Operational
+
+### 5.1 `fhe` Crate Rand Version
+
+**Where**: `fhe_compat.rs`
+
+**Problem**: The `fhe` crate depends on `rand 0.9`, not `rand 0.8`. Using the wrong version's `thread_rng()` causes compilation errors that are confusing because both versions are in the dependency tree.
+
+**Fix**: Alias in `Cargo.toml`: `rand_09 = { package = "rand", version = "0.9" }`. Use `rand_09::thread_rng()` in `fhe_compat.rs`.
+
+### 5.2 Encrypted Store Persistence Bug
+
+**Where**: `encrypted-store.ts`, `updateOrder()`
+
+**Problem**: `updateOrder()` only updated the in-memory cache, not PostgreSQL. Order status, matchId, and decryptedAmount changes were lost on restart.
+
+**Fix**: Persist status/matchId/decryptedAmount to PostgreSQL via repository methods on every update.
+
+### 5.3 HEonGPU OOM Corrupts GPU State
+
+**Where**: `execute_clearing()` on memory-constrained GPUs
+
+**Problem**: Running `execute_clearing()` when GPU memory is >90% used causes OOM, which corrupts the GPU state. Subsequent operations segfault on cleanup, including context destruction.
+
+**Impact**: Single GH200 at 90%+ memory. H100 (81GB) runs at 90.4% but survives.
+
+**Workaround**: Monitor GPU memory before batch operations. Limit concurrent ciphertext count.
+
+### 5.4 OpenZeppelin v5 Import Paths
+
+**Where**: Solidity contracts
+
+**Problem**: OpenZeppelin v5 moved `Pausable` and `ReentrancyGuard` from `security/` to `utils/`. The old paths compile without error on some versions but fail on others.
+
+**Fix**: Use `@openzeppelin/contracts/utils/Pausable.sol` and `@openzeppelin/contracts/utils/ReentrancyGuard.sol`.
+
+---
+
+## Summary
+
+| Category | Count | Key Theme |
+|----------|-------|-----------|
+| FHE Correctness | 8 | Silent wrong answers from noise, range, or encoding errors |
+| HEonGPU Bugs | 4 | Library bugs discovered and patched during integration |
+| Format Incompatibilities | 5 | Two BFV libraries with different internal formats |
+| Architecture / Integration | 6 | Race conditions, module resolution, wallet quirks |
+| Operational | 4 | Version mismatches, persistence bugs, OOM handling |
+| **Total** | **27** | |
+
+Each of these pitfalls was discovered through test failures on production GPU hardware. Most produce silently wrong results rather than crashes, making them especially dangerous for any team attempting to build on the same stack.
